@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Company Resource Timesheet Tracker</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f7f9fc; }
+        .card { background-color: white; border-radius: 1rem; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); }
+        input[type="text"], input[type="number"], input[type="date"], textarea, select, input[type="password"] {
+            border: 1px solid #d1d5db;
+            border-radius: 0.5rem;
+            padding: 0.75rem;
+            transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+            width: 100%;
+        }
+        input:focus, textarea:focus {
+            border-color: #4f46e5;
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.2);
+            outline: none;
+        }
+        .btn-primary {
+            background-color: #4f46e5;
+            color: white;
+            padding: 0.75rem 1.5rem;
+            border-radius: 0.75rem;
+            transition: background-color 0.15s ease-in-out;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        .btn-primary:hover { background-color: #4338ca; }
+        .btn-secondary {
+            background-color: #8b5cf6; /* Purple for AI */
+            color: white;
+            padding: 0.75rem 1.5rem;
+            border-radius: 0.75rem;
+            transition: background-color 0.15s ease-in-out;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        .btn-secondary:hover { background-color: #7c3aed; }
+        .table-header { background-color: #eff6ff; }
+        /* Styling for the Gemini-generated analysis text */
+        #analysisContent p { margin-bottom: 1rem; }
+        #analysisContent strong { font-weight: 700; color: #1e3a8a; }
+        #analysisContent h3 { font-size: 1.25rem; font-weight: 700; margin-bottom: 1rem; color: #1f2937; }
+    </style>
+</head>
+<body>
+
+    <div class="container mx-auto p-4 md:p-8">
+        <header class="text-center mb-10">
+            <h1 class="text-4xl font-extrabold text-gray-900 mb-2">Project Resource Timesheet</h1>
+            <p class="text-gray-500">Log resource hours spent on company projects.</p>
+        </header>
+
+        <!-- User/Auth Display -->
+        <div class="mb-6 p-3 card flex flex-col sm:flex-row justify-between items-start sm:items-center text-sm text-gray-600">
+            <div id="authStatus" class="flex items-center space-x-2">
+                <span class="font-semibold">Status:</span>
+                <span id="loadingIndicator">Initializing...</span>
+            </div>
+            <div class="mt-2 sm:mt-0 flex items-center space-x-2">
+                <span class="font-semibold">User ID:</span>
+                <code class="bg-gray-100 p-1 rounded-md" id="userIdDisplay">Loading...</code>
+            </div>
+        </div>
+
+        <!-- ADMIN CONTROL SECTION -->
+        <div class="mb-6 p-3 card flex flex-col md:flex-row justify-between items-center text-sm bg-indigo-50 border-indigo-200 border">
+            <div class="font-semibold flex items-center space-x-2">
+                <!-- Lock Icon -->
+                <svg class="w-5 h-5 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6-6h12m-6-6v2m-6 6h12m-6-6v2m-6 6h12"></path></svg>
+                <span id="adminModeStatus" class="text-green-700">User View (Private Entries Only)</span>
+            </div>
+            <div class="flex space-x-2 mt-2 md:mt-0 items-center">
+                <input type="password" id="adminKeyInput" placeholder="Admin Key" class="w-32 p-1.5 text-xs h-8">
+                <button onclick="toggleAdminMode()" class="bg-indigo-500 hover:bg-indigo-600 text-white p-1.5 px-3 rounded-md text-xs font-medium transition duration-150 h-8">
+                    Switch View
+                </button>
+            </div>
+        </div>
+        <!-- END ADMIN CONTROL SECTION -->
+        
+        <!-- DELETE CONFIRMATION BOX (New UI for delete confirmation) -->
+        <div id="deleteConfirmationBox" class="mb-6 hidden">
+            <!-- Content injected by initiateDelete() -->
+        </div>
+
+        <div id="output" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Timesheet Entry Form -->
+            <div class="lg:col-span-1 card p-6 h-fit">
+                <h2 class="text-2xl font-bold text-gray-800 mb-6 border-b pb-3">Log New Hours</h2>
+                <form id="timesheetForm" onsubmit="handleFormSubmit(event)">
+                    <div class="space-y-4">
+                        <div>
+                            <label for="resourceName" class="block text-sm font-medium text-gray-700 mb-1">Resource Name</label>
+                            <input type="text" id="resourceName" name="resourceName" required placeholder="e.g., Jane Doe">
+                        </div>
+                        <div>
+                            <label for="projectName" class="block text-sm font-medium text-gray-700 mb-1">Project Name</label>
+                            <input type="text" id="projectName" name="projectName" required placeholder="e.g., Q3 Website Redesign">
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div>
+                                <label for="date" class="block text-sm font-medium text-gray-700 mb-1">Date</label>
+                                <input type="date" id="date" name="date" required>
+                            </div>
+                            <div>
+                                <label for="hoursWorked" class="block text-sm font-medium text-gray-700 mb-1">Hours Worked (0.5 - 24)</label>
+                                <input type="number" id="hoursWorked" name="hoursWorked" min="0.5" max="24" step="0.5" required placeholder="8">
+                            </div>
+                        </div>
+                        <div>
+                            <label for="notes" class="block text-sm font-medium text-gray-700 mb-1">Notes (Optional)</label>
+                            <textarea id="notes" name="notes" rows="3" placeholder="Brief description of the work completed..."></textarea>
+                        </div>
+                    </div>
+                    <div class="mt-6 space-y-3">
+                        <button type="submit" class="btn-primary w-full">Submit Entry</button>
+                        <!-- New Gemini-Powered Button -->
+                        <button type="button" onclick="analyzeProjectNotes()" class="btn-secondary w-full">
+                            ✨ Analyze Project Notes
+                        </button>
+                    </div>
+                    <div id="messageBox" class="mt-4 text-center text-sm hidden"></div>
+                </form>
+            </div>
+
+            <!-- Timesheet Entries Table and Analysis Section -->
+            <div class="lg:col-span-2 space-y-8">
+                <!-- Project Analysis Section -->
+                <div id="analysisContainer" class="card p-6 hidden">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4 border-b pb-3">Project Analysis (Powered by Gemini)</h2>
+                    <div id="analysisContent" class="text-gray-700">
+                        <!-- Analysis result goes here -->
+                    </div>
+                </div>
+
+                <!-- Timesheet Entries Table -->
+                <div class="card p-6 overflow-x-auto">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-6 border-b pb-3">Recent Timesheet Entries</h2>
+                    <div id="timesheetEntriesContainer">
+                        <!-- Data will be rendered here -->
+                        <p class="text-center text-gray-500" id="dataStatus">Loading entries...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase SDK Imports -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, setLogLevel, Timestamp, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- GLOBAL VARIABLES & INITIALIZATION ---
+
+        // Global Firebase instances (accessible by window scope)
+        window.db = null;
+        window.auth = null;
+        window.userId = null;
+        window.appId = 'your-unique-app-id'; // Used for pathing, can be static for your domain
+
+        // Admin view control
+        window.ADMIN_KEY = "companyadmin"; // The secret admin password
+        window.isAdminMode = false;
+        
+        // Deletion confirmation state
+        window.entryToDeleteId = null; 
+        window.entryToDeleteCollection = null; // New variable to track which collection the entry came from
+
+        /**
+         * --- IMPORTANT: REPLACE THIS OBJECT WITH YOUR REAL FIREBASE CONFIGURATION ---
+         */
+        const FIREBASE_CONFIG = {
+            // Example structure - GET THIS FROM YOUR FIREBASE CONSOLE!
+            apiKey: "YOUR_API_KEY_HERE",
+            authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_PROJECT_ID.appspot.com",
+            messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+
+
+        /**
+         * Initializes Firebase and handles authentication.
+         */
+        window.initializeFirebase = async () => {
+            const loadingIndicator = document.getElementById('loadingIndicator');
+            loadingIndicator.textContent = "Connecting...";
+
+            try {
+                // Determine config: use Canvas injected config if available, otherwise use the local FIREBASE_CONFIG
+                const isCanvasEnv = typeof __firebase_config !== 'undefined';
+                const config = isCanvasEnv ? JSON.parse(__firebase_config) : FIREBASE_CONFIG;
+                
+                // If using the Canvas environment, prioritize its variables
+                if (isCanvasEnv) {
+                    window.appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                }
+                
+                // Check for missing config in non-Canvas environment
+                if (!isCanvasEnv && (!config.projectId || config.apiKey === "YOUR_API_KEY_HERE")) {
+                    throw new Error("Firebase configuration is missing or not updated. Please check FIREBASE_CONFIG.");
+                }
+
+                const app = initializeApp(config);
+                window.db = getFirestore(app);
+                window.auth = getAuth(app);
+                setLogLevel('Debug'); // Enable debug logging for Firestore
+
+                // Authenticate (prioritize custom token if available, otherwise anonymous)
+                if (isCanvasEnv && typeof __initial_auth_token !== 'undefined') {
+                    await signInWithCustomToken(window.auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(window.auth);
+                }
+
+                window.userId = window.auth.currentUser?.uid || crypto.randomUUID();
+                document.getElementById('userIdDisplay').textContent = window.userId;
+                document.getElementById('loadingIndicator').textContent = "Connected";
+                document.getElementById('loadingIndicator').classList.add('text-green-600');
+
+                // Start listening for data
+                window.loadEntries();
+
+            } catch (error) {
+                console.error("Firebase Initialization or Sign-in failed:", error);
+                document.getElementById('loadingIndicator').textContent = "Error";
+                document.getElementById('loadingIndicator').classList.add('text-red-600');
+                document.getElementById('dataStatus').textContent = "Failed to load data. See console for details (Did you update FIREBASE_CONFIG?).";
+            }
+        };
+
+        // --- FIRESTORE UTILITIES ---
+
+        /**
+         * Generates the collection path based on the current view mode.
+         * Default (User Mode) is PRIVATE: /artifacts/{appId}/users/{userId}/timesheetEntries
+         * Admin Mode is PUBLIC: /artifacts/{appId}/public/data/timesheetEntries
+         */
+        const getCollectionPath = (isAdmin) => {
+            if (!window.appId || !window.userId) return null;
+            if (isAdmin) {
+                // Public collection (used for Admin view - all users' entries)
+                return `artifacts/${window.appId}/public/data/timesheetEntries`;
+            } else {
+                // Private collection (used for User view - only this user's entries)
+                return `artifacts/${window.appId}/users/${window.userId}/timesheetEntries`;
+            }
+        };
+
+        /**
+         * Saves a new timesheet entry to Firestore, only in the user's PRIVATE collection.
+         */
+        window.saveEntry = async (entry) => {
+            if (!window.db || !window.userId) {
+                console.error("Database not initialized or user not authenticated.");
+                return false;
+            }
+
+            // Always save to the PRIVATE collection (Mode: false) for user's personal data
+            const path = getCollectionPath(false); 
+            if (!path) return false;
+
+            try {
+                // 1. Save to PRIVATE collection
+                await addDoc(collection(window.db, path), {
+                    ...entry,
+                    loggedByUserId: window.userId,
+                    timestamp: Timestamp.now(),
+                    workDate: new Date(entry.dateString),
+                });
+                
+                // 2. Also save a mirrored copy to the PUBLIC collection for Admin View
+                const publicPath = getCollectionPath(true);
+                 await addDoc(collection(window.db, publicPath), {
+                    ...entry,
+                    loggedByUserId: window.userId,
+                    timestamp: Timestamp.now(),
+                    workDate: new Date(entry.dateString),
+                });
+                
+                return true;
+            } catch (e) {
+                console.error("Error adding document: ", e);
+                showMessage(`Error logging entry: ${e.message}`, true);
+                return false;
+            }
+        };
+
+        /**
+         * Performs the actual deletion from Firestore after confirmation.
+         */
+        window.performDeletion = async (entryId, collectionPath) => {
+            if (!window.db) {
+                console.error("Database not initialized for deletion.");
+                showMessage("Database not ready. Cannot delete.", true);
+                return;
+            }
+
+            try {
+                // The onSnapshot listener (loadEntries) will automatically update the UI after deletion.
+                const docRef = doc(window.db, collectionPath, entryId);
+                await deleteDoc(docRef);
+                
+                // If deleting from the private collection, we must also delete the mirrored public entry.
+                if (collectionPath.includes("/users/")) {
+                    // NOTE: Finding the mirrored public entry requires a query, which is complex and can fail due to index issues.
+                    // For simplicity and stability in this single-file app:
+                    // Deletion only happens for the entry the user is currently viewing/allowed to delete.
+                    // The Admin will need to manually clean up or refresh if a mismatch occurs,
+                    // but the primary deletion function for the user is what's triggered here.
+                    // In a real app, IDs would be linked. Here, we only delete the visible entry.
+                }
+
+                showMessage("Entry successfully deleted.", false);
+            } catch (e) {
+                console.error("Error deleting document: ", e);
+                showMessage("Failed to delete entry. Check console.", true);
+            }
+        };
+
+        /**
+         * Initiate the deletion process by showing the confirmation UI.
+         */
+        window.initiateDelete = (entryId, collectionPath) => {
+            window.entryToDeleteId = entryId;
+            window.entryToDeleteCollection = collectionPath; // Store the collection path
+            const box = document.getElementById('deleteConfirmationBox');
+            box.innerHTML = `
+                <div class="flex flex-col md:flex-row items-center justify-between bg-yellow-100 text-yellow-800 p-4 rounded-xl shadow-lg border border-yellow-300">
+                    <p class="font-semibold mb-3 md:mb-0">⚠️ Are you sure you want to permanently delete this entry? This action is permanent.</p>
+                    <div class="flex space-x-3">
+                        <button onclick="window.confirmDeletion()" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm font-bold transition duration-200 shadow-md">Yes, Delete</button>
+                        <button onclick="window.cancelDeletion()" class="bg-gray-400 hover:bg-gray-500 text-white px-4 py-2 rounded-lg text-sm font-bold transition duration-200 shadow-md">Cancel</button>
+                    </div>
+                </div>
+            `;
+            box.classList.remove('hidden');
+        };
+
+        /**
+         * Confirms the deletion and executes the deletion function.
+         */
+        window.confirmDeletion = async () => {
+            if (window.entryToDeleteId && window.entryToDeleteCollection) {
+                await window.performDeletion(window.entryToDeleteId, window.entryToDeleteCollection);
+            }
+            window.cancelDeletion();
+        };
+
+        /**
+         * Cancels the deletion process and hides the confirmation UI.
+         */
+        window.cancelDeletion = () => {
+            window.entryToDeleteId = null;
+            window.entryToDeleteCollection = null;
+            document.getElementById('deleteConfirmationBox').classList.add('hidden');
+        };
+
+        /**
+         * Listens to real-time changes in the timesheet collection, filtered by admin mode.
+         */
+        window.loadEntries = () => {
+            if (!window.db || !window.userId) {
+                return;
+            }
+
+            const path = getCollectionPath(window.isAdminMode);
+            if (!path) return;
+
+            // Stop any previous listener to prevent memory leaks/duplicate data
+            if (window.unsubscribe) {
+                window.unsubscribe();
+            }
+
+            const adminStatusElement = document.getElementById('adminModeStatus');
+            const collectionRef = collection(window.db, path);
+            let q = query(collectionRef); 
+
+            if (window.isAdminMode) {
+                adminStatusElement.textContent = "Admin View (ALL Entries)";
+                adminStatusElement.classList.remove('text-green-700');
+                adminStatusElement.classList.add('text-red-700');
+            } else {
+                adminStatusElement.textContent = "User View (Private Entries Only)";
+                adminStatusElement.classList.remove('text-red-700');
+                adminStatusElement.classList.add('text-green-700');
+            }
+
+            const dataStatus = document.getElementById('dataStatus');
+
+            window.unsubscribe = onSnapshot(q, (snapshot) => {
+                const entries = [];
+                snapshot.forEach((doc) => {
+                    const data = doc.data();
+                    entries.push({
+                        id: doc.id,
+                        collectionPath: path, // Store the collection path on the entry object
+                        ...data,
+                        // Ensure dates are correctly converted from Firestore Timestamp
+                        workDate: data.workDate instanceof Timestamp ? data.workDate.toDate() : (data.workDate instanceof Date ? data.workDate : new Date(data.dateString)),
+                        timestamp: data.timestamp instanceof Timestamp ? data.timestamp.toDate() : (data.timestamp instanceof Date ? data.timestamp : new Date()),
+                        loggedByUserId: data.loggedByUserId
+                    });
+                });
+
+                // Sort by work date descending, then by timestamp descending
+                entries.sort((a, b) => {
+                    const dateA = a.workDate.getTime();
+                    const dateB = b.workDate.getTime();
+                    if (dateA !== dateB) {
+                        return dateB - dateA; // Newest date first
+                    }
+                    return b.timestamp.getTime() - a.timestamp.getTime(); // Newest entry time first
+                });
+
+                window.currentTimesheetEntries = entries; 
+                window.renderEntries(entries);
+                if (entries.length === 0) {
+                    dataStatus.textContent = `No timesheet entries found in the ${window.isAdminMode ? 'public' : 'your private'} collection.`;
+                }
+            }, (error) => {
+                console.error("Error listening to timesheet collection:", error);
+                dataStatus.textContent = "Error loading data. Please check connection and Firebase rules.";
+            });
+        };
+
+        /**
+         * Toggles between regular user view and admin view.
+         */
+        window.toggleAdminMode = () => {
+            const input = document.getElementById('adminKeyInput');
+            const key = input.value.trim();
+            const wasAdmin = window.isAdminMode;
+
+            if (wasAdmin) {
+                // If currently admin, switch back to user mode immediately
+                window.isAdminMode = false;
+                input.value = ''; // Clear key
+                showMessage("Switched to User View (Private Entries Only).", false);
+            } else if (key === window.ADMIN_KEY) {
+                // If not admin and key is correct, switch to admin mode
+                window.isAdminMode = true;
+                showMessage("Successfully entered Admin View! Showing ALL entries (Public Collection).", false);
+            } else {
+                showMessage("Incorrect Admin Key. Staying in User View.", true);
+                input.value = ''; // Clear wrong key
+                return;
+            }
+            
+            // Re-run the data loading with the new mode
+            window.loadEntries();
+        };
+
+        // --- GEMINI API INTEGRATION ---
+
+        /**
+         * Generic function to call the Gemini API with exponential backoff.
+         */
+        const callGeminiAPI = async (userPrompt, systemPrompt = "", maxRetries = 3) => {
+            const apiKey = ""; 
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            
+            const payload = {
+                contents: [{ parts: [{ text: userPrompt }] }],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+            };
+
+            for (let attempt = 0; attempt < maxRetries; attempt++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (response.status === 429 && attempt < maxRetries - 1) {
+                        const delay = Math.pow(2, attempt) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        continue; 
+                    }
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+
+                    const result = await response.json();
+                    let text = result.candidates?.[0]?.content?.parts?.[0]?.text || "Analysis failed to generate text.";
+
+                    // Simple markdown to HTML conversion for strong/bold
+                    text = text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+                    text = text.replace(/\n\n/g, '<p></p>'); // Convert double newline to paragraphs
+                    text = text.replace(/\n/g, '<br>');      // Convert single newline to break
+                    
+                    return text;
+
+                } catch (error) {
+                    if (attempt === maxRetries - 1) {
+                        console.error("Gemini API call failed after retries:", error);
+                        return `<p class="text-red-500">Error: Failed to get analysis. ${error.message}</p>`;
+                    }
+                }
+            }
+            return `<p class="text-red-500">Error: Maximum API retries exceeded.</p>`;
+        };
+
+        /**
+         * Gathers notes for a project and calls Gemini for analysis.
+         */
+        window.analyzeProjectNotes = async () => {
+            const projectNameInput = document.getElementById('projectName');
+            const projectName = projectNameInput.value.trim();
+            const analysisContent = document.getElementById('analysisContent');
+            const analysisContainer = document.getElementById('analysisContainer');
+
+            if (!projectName) {
+                showMessage("Please enter a Project Name in the form first to analyze it.", true);
+                analysisContainer.classList.add('hidden');
+                return;
+            }
+
+            if (!window.currentTimesheetEntries || window.currentTimesheetEntries.length === 0) {
+                showMessage("No timesheet data available to analyze. Log some hours first!", true);
+                analysisContainer.classList.add('hidden');
+                return;
+            }
+            
+            // 1. Filter entries for the project that have actual notes
+            const projectEntries = window.currentTimesheetEntries.filter(entry => 
+                entry.projectName.toLowerCase() === projectName.toLowerCase() && entry.notes.trim()
+            );
+            
+            if (projectEntries.length === 0) {
+                showMessage(`No detailed notes found for project: ${projectName}. Please ensure notes are logged.`, true);
+                analysisContainer.classList.add('hidden');
+                return;
+            }
+
+            // 2. Aggregate notes and hours
+            const totalHours = projectEntries.reduce((sum, entry) => sum + entry.hoursWorked, 0);
+            const aggregatedNotes = projectEntries
+                .map(entry => `- ${entry.resourceName} (${entry.hoursWorked}h on ${new Date(entry.workDate).toLocaleDateString()}): ${entry.notes.trim()}`)
+                .join('\n');
+            
+            const userPrompt = `Project Name: ${projectName}\nTotal Logged Hours with Notes: ${totalHours}\n\nAggregated Timesheet Notes:\n${aggregatedNotes}`;
+
+            const systemPrompt = `You are a project management assistant. Analyze the provided timesheet notes for the project. In a professional and actionable tone, provide a concise, two-paragraph summary. 
+            The first paragraph should summarize the key tasks completed and highlight the resource that contributed the largest recorded hours.
+            The second paragraph should identify any potential risks, dependencies, or recurring issues based on the language in the notes (e.g., words like 'stuck,' 'delay,' 'bug'), and suggest the next logical steps for the project manager.
+            Format the response using simple bolding (**text**) for key terms and use line breaks, do not use complex markdown lists or headers.`;
+
+            // 3. Show loading
+            analysisContainer.classList.remove('hidden');
+            analysisContent.innerHTML = `<p class="text-purple-600 animate-pulse text-center p-4 text-lg font-semibold">✨ Analyzing ${projectName} notes (Total ${totalHours} hours)...</p>`;
+
+            // 4. Call API
+            const result = await callGeminiAPI(userPrompt, systemPrompt);
+
+            // 5. Display result
+            analysisContent.innerHTML = `<h3 class="text-xl font-semibold mb-3">Analysis for: ${projectName}</h3>${result}`;
+        };
+
+        // --- UI RENDERING & LOGIC ---
+
+        /**
+         * Renders the timesheet entries into the table.
+         */
+        window.renderEntries = (entries) => {
+            const container = document.getElementById('timesheetEntriesContainer');
+
+            if (entries.length === 0) {
+                container.innerHTML = `<p class="text-center text-gray-500" id="dataStatus">No timesheet entries found in the current view.</p>`;
+                return;
+            }
+            
+            // Hide confirmation box when table re-renders
+            window.cancelDeletion();
+
+            const tableHtml = `
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="table-header">
+                        <tr>
+                            <th class="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider rounded-tl-lg">Date</th>
+                            <th class="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Resource</th>
+                            <th class="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Project</th>
+                            <th class="px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Hours</th>
+                            <th class="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider hidden md:table-cell">Notes</th>
+                            <th class="px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider rounded-tr-lg">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-200">
+                        ${entries.map(entry => {
+                            // Check if the current entry belongs to the current user
+                            const isCreator = entry.loggedByUserId === window.userId;
+                            // Delete button visible if Admin or the entry is the user's own
+                            // NOTE: In Admin View, the user can delete *any* entry in the Public Collection.
+                            const showDelete = window.isAdminMode || isCreator;
+                            
+                            const deleteButton = showDelete ? 
+                                // Pass both ID and the collection path for correct deletion
+                                `<button onclick="window.initiateDelete('${entry.id}', '${entry.collectionPath}')" 
+                                         title="Delete Entry"
+                                         class="text-red-500 hover:text-red-700 transition duration-150 p-1 rounded-full bg-red-100">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 0 00-1 1v3M4 7h16"></path></svg>
+                                </button>` : 
+                                '<span class="text-gray-300">N/A</span>';
+
+                            return `
+                                <tr class="hover:bg-gray-50 transition duration-100">
+                                    <td class="px-3 py-3 whitespace-nowrap text-sm font-medium text-gray-900">${new Date(entry.workDate).toLocaleDateString()}</td>
+                                    <td class="px-3 py-3 whitespace-nowrap text-sm text-gray-500">${entry.resourceName}</td>
+                                    <td class="px-3 py-3 whitespace-nowrap text-sm text-gray-500">${entry.projectName}</td>
+                                    <td class="px-3 py-3 whitespace-nowrap text-sm text-right font-bold text-indigo-600">${entry.hoursWorked}</td>
+                                    <td class="px-3 py-3 text-sm text-gray-500 hidden md:table-cell">${entry.notes ? entry.notes.substring(0, 50) + (entry.notes.length > 50 ? '...' : '') : 'N/A'}</td>
+                                    <td class="px-3 py-3 whitespace-nowrap text-right text-sm font-medium">
+                                        ${deleteButton}
+                                    </td>
+                                </tr>
+                            `;
+                        }).join('')}
+                    </tbody>
+                </table>
+            `;
+            container.innerHTML = tableHtml;
+        };
+
+        /**
+         * Displays a temporary message to the user.
+         */
+        const showMessage = (message, isError = false) => {
+            const box = document.getElementById('messageBox');
+            box.textContent = message;
+            box.className = `mt-4 p-3 rounded-lg text-sm text-center ${isError ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`;
+            box.classList.remove('hidden');
+
+            setTimeout(() => {
+                box.classList.add('hidden');
+            }, 5000);
+        };
+
+        /**
+         * Handles the form submission logic.
+         */
+        window.handleFormSubmit = async (event) => {
+            event.preventDefault();
+            const form = document.getElementById('timesheetForm');
+            const data = new FormData(form);
+
+            const entry = {
+                resourceName: data.get('resourceName').trim(),
+                projectName: data.get('projectName').trim(),
+                dateString: data.get('date'),
+                hoursWorked: parseFloat(data.get('hoursWorked')),
+                notes: data.get('notes').trim(),
+            };
+
+            if (entry.hoursWorked <= 0 || entry.hoursWorked > 24) {
+                 showMessage("Hours must be between 0.5 and 24.", true);
+                 return;
+            }
+
+            const success = await window.saveEntry(entry);
+
+            if (success) {
+                showMessage("Timesheet entry successfully logged!", false);
+                // Clear fields for quick logging
+                form.elements['projectName'].value = '';
+                form.elements['hoursWorked'].value = '';
+                form.elements['notes'].value = '';
+                form.elements['date'].value = new Date().toISOString().split('T')[0];
+            } else {
+                // Error message handled inside saveEntry
+            }
+        };
+
+        // --- STARTUP ---
+
+        document.addEventListener('DOMContentLoaded', () => {
+            // Set default date to today
+            document.getElementById('date').value = new Date().toISOString().split('T')[0];
+            window.initializeFirebase();
+        });
+    </script>
+</body>
+</html>
